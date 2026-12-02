@@ -134,8 +134,8 @@
 
 /* Check and update firmware at startup */
 #if defined(HAS_REFLASH_FEATURE)
-#define STARTUP_REFLASH
-#define FLASH_RECOVERY
+/* #define STARTUP_REFLASH */
+/* #define FLASH_RECOVERY */
 
 #define FW_IMAGE_NAME "hdl_firmware_00.img"
 

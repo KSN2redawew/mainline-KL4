@@ -677,7 +677,7 @@ static int syna_tcm_v1_write(struct tcm_dev *tcm_dev, unsigned char command,
 		total_length += TCM_MSG_CRC_LENGTH;
 	}
 
-	if (tcm_dev->max_wr_size == 0)
+	if (tcm_dev->max_wr_size == 0 || command == CMD_ROMBOOT_DOWNLOAD)
 		chunk_space = total_length;
 	else
 		chunk_space = tcm_dev->max_wr_size;

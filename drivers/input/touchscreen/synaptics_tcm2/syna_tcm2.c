@@ -1681,11 +1681,16 @@ static int syna_dev_zeroflash_download(struct syna_tcm *tcm)
 	unsigned char *buf = NULL;
 	unsigned char resp_code = 0;
 
+	struct device *dev = syna_request_managed_device();
+
 	LOGI("Starting ZeroFlash ROMBOOT download...\n");
 
-	retval = request_firmware(&fw_entry, "hdl_firmware_00.img", tcm->pdev->dev.parent);
+	if (!dev)
+		dev = &tcm->pdev->dev;
+
+	retval = request_firmware(&fw_entry, "hdl_firmware_00.img", dev);
 	if (retval < 0) {
-		retval = request_firmware(&fw_entry, "hdl_firmware_01.img", tcm->pdev->dev.parent);
+		retval = request_firmware(&fw_entry, "hdl_firmware_01.img", dev);
 	}
 	if (retval < 0) {
 		LOGE("Failed to request hdl_firmware_00.img / 01.img: %d\n", retval);
@@ -1722,12 +1727,14 @@ static int syna_dev_zeroflash_download(struct syna_tcm *tcm)
 	buf[0] = 0x01;
 	memcpy(buf + 14, app_data, app_size);
 
+	msleep(50);
+
 	LOGI("Sending CMD_ROMBOOT_DOWNLOAD (0x45), size=%u...\n", app_size + 14);
 	if (tcm_dev->write_message) {
 		retval = tcm_dev->write_message(tcm_dev, CMD_ROMBOOT_DOWNLOAD,
-						buf, app_size + 14, &resp_code, 50);
+						buf, app_size + 14, &resp_code, 20);
 		if (retval < 0) {
-			LOGE("CMD_ROMBOOT_DOWNLOAD failed: %d\n", retval);
+			LOGE("CMD_ROMBOOT_DOWNLOAD failed: %d (resp=0x%02X)\n", retval, resp_code);
 			kfree(buf);
 			release_firmware(fw_entry);
 			return retval;
@@ -1735,9 +1742,9 @@ static int syna_dev_zeroflash_download(struct syna_tcm *tcm)
 
 		LOGI("Sending CMD_ROMBOOT_RUN_APP_FIRMWARE (0x42)...\n");
 		retval = tcm_dev->write_message(tcm_dev, CMD_ROMBOOT_RUN_APP_FIRMWARE,
-						NULL, 0, &resp_code, 100);
+						NULL, 0, &resp_code, 20);
 		if (retval < 0) {
-			LOGE("CMD_ROMBOOT_RUN_APP_FIRMWARE failed: %d\n", retval);
+			LOGE("CMD_ROMBOOT_RUN_APP_FIRMWARE failed: %d (resp=0x%02X)\n", retval, resp_code);
 		}
 	} else {
 		LOGE("write_message not initialized!\n");
