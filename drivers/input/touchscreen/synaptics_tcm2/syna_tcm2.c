@@ -52,16 +52,19 @@
 #ifdef USE_CUSTOM_TOUCH_REPORT_CONFIG
 /* An example of the format of custom touch configuration  */
 static unsigned char custom_touch_format[] = {
-	/* entity code */                    /* bits */
-#ifdef ENABLE_WAKEUP_GESTURE
-	TOUCH_REPORT_GESTURE_ID,                8,
-#endif
-	TOUCH_REPORT_NUM_OF_ACTIVE_OBJECTS,     8,
+	/* Exact KL4 TD4160 firmware layout, X/Y widened from 12-bit (0x0c) to 16-bit (0x10) */
+	TOUCH_REPORT_0D_BUTTONS_STATE,          1,
+	TOUCH_REPORT_PAD_TO_NEXT_BYTE,
 	TOUCH_REPORT_FOREACH_ACTIVE_OBJECT,
-	TOUCH_REPORT_OBJECT_N_INDEX,            8,
-	TOUCH_REPORT_OBJECT_N_CLASSIFICATION,   8,
+	TOUCH_REPORT_OBJECT_N_INDEX,            4,
+	TOUCH_REPORT_OBJECT_N_CLASSIFICATION,   4,
 	TOUCH_REPORT_OBJECT_N_X_POSITION,       16,
 	TOUCH_REPORT_OBJECT_N_Y_POSITION,       16,
+	TOUCH_REPORT_OBJECT_N_Z,                8,
+	TOUCH_REPORT_OBJECT_N_X_WIDTH,          8,
+	TOUCH_REPORT_OBJECT_N_Y_WIDTH,          8,
+	TOUCH_REPORT_OBJECT_N_TX_POSITION_TIXELS, 16,
+	TOUCH_REPORT_OBJECT_N_RX_POSITION_TIXELS, 16,
 	TOUCH_REPORT_FOREACH_END,
 	TOUCH_REPORT_END
 };
@@ -484,6 +487,19 @@ static int syna_dev_process_touch_report(const unsigned char code,
 	if (retval < 0) {
 		LOGE("Fail to parse touch report\n");
 		return retval;
+	}
+	{
+		static int kl4_raw_cnt;
+		if (kl4_raw_cnt < 5 && tcm->tp_data.object_data[0].status == FINGER) {
+			print_hex_dump(KERN_INFO, "KL4 touch_raw: ", DUMP_PREFIX_NONE, 16, 1,
+				report, min_t(size_t, report_size, 32), false);
+			LOGI("KL4 parsed obj0: x=%u y=%u status=%u active=%u\n",
+				tcm->tp_data.object_data[0].x_pos,
+				tcm->tp_data.object_data[0].y_pos,
+				tcm->tp_data.object_data[0].status,
+				tcm->tp_data.num_of_active_objects);
+			kl4_raw_cnt++;
+		}
 	}
 	/* report the touch event to system */
 	syna_dev_report_input_events(tcm);
@@ -961,8 +977,9 @@ static int syna_dev_set_up_app_fw(struct syna_tcm *tcm)
 			(unsigned int)sizeof(custom_touch_format),
 			resp_handling);
 	if (retval < 0) {
-		LOGE("Fail to setup the custom touch report format\n");
-		return retval;
+		LOGE("Fail to setup the custom touch report format (%d), continuing with firmware default\n", retval);
+	} else {
+		LOGI("KL4 custom 16-bit touch report format configured OK!\n");
 	}
 #endif
 	/* preserve the format of touch report */
@@ -1611,9 +1628,23 @@ static void syna_dev_show_info(struct syna_tcm *tcm)
  * return
  *    0 or positive value in case of success, a negative value otherwise.
  */
+static struct syna_tcm *kl4_zf_tcm;
+static int kl4_zf_retries;
+static void kl4_zf_retry_fn(struct work_struct *work);
+static void kl4_zf_poll_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(kl4_zf_work, kl4_zf_retry_fn);
+static DECLARE_DELAYED_WORK(kl4_zf_poll_work, kl4_zf_poll_fn);
+static int kl4_zf_touch_logs;
+
 static int syna_dev_disconnect(struct syna_tcm *tcm)
 {
 	struct syna_hw_interface *hw_if = tcm->hw_if;
+
+	if (kl4_zf_tcm == tcm) {
+		cancel_delayed_work_sync(&kl4_zf_work);
+		cancel_delayed_work_sync(&kl4_zf_poll_work);
+		kl4_zf_tcm = NULL;
+	}
 
 	if (tcm->is_connected == false) {
 		LOGI("%s already disconnected\n", PLATFORM_DRIVER_NAME);
@@ -1670,6 +1701,92 @@ exit:
  * return
  *    0 or positive value in case of success, a negative value otherwise.
  */
+
+static int syna_dev_zeroflash_download(struct syna_tcm *tcm);
+static int syna_dev_set_up_app_fw(struct syna_tcm *tcm);
+static int syna_dev_set_up_input_device(struct syna_tcm *tcm);
+
+static void kl4_zf_retry_fn(struct work_struct *work)
+{
+	struct syna_tcm *tcm = kl4_zf_tcm;
+	int retval;
+
+	if (!tcm || !tcm->tcm_dev || !tcm->is_connected)
+		return;
+	if (tcm->input_dev)
+		return;
+
+	retval = syna_dev_zeroflash_download(tcm);
+	if (retval == -ENOENT && kl4_zf_retries < 15) {
+		kl4_zf_retries++;
+		schedule_delayed_work(&kl4_zf_work, msecs_to_jiffies(3000));
+		return;
+	}
+	if (retval < 0) {
+		LOGE("KL4 ZeroFlash retry stopped after %d tries: %d\n", kl4_zf_retries, retval);
+		return;
+	}
+	if (IS_APP_FW_MODE(tcm->tcm_dev->dev_mode)) {
+		struct syna_hw_attn_data *attn = &tcm->hw_if->bdata_attn;
+		unsigned char code = 0;
+		int d;
+
+		retval = syna_dev_set_up_app_fw(tcm);
+		if (retval >= 0)
+			retval = syna_dev_set_up_input_device(tcm);
+		if (retval >= 0) {
+			LOGI("KL4 ZeroFlash OK: touch input device registered (max_x=%u max_y=%u max_obj=%u)!\n", tcm->tcm_dev->max_x, tcm->tcm_dev->max_y, tcm->tcm_dev->max_objects);
+			if (tcm->tcm_dev->touch_config.buf && tcm->tcm_dev->touch_config.data_length) {
+				print_hex_dump(KERN_INFO, "KL4 touch_cfg: ", DUMP_PREFIX_NONE, 16, 1,
+					tcm->tcm_dev->touch_config.buf,
+					min_t(size_t, tcm->tcm_dev->touch_config.data_length, 64), false);
+			}
+			syna_tcm_enable_report(tcm->tcm_dev, REPORT_TOUCH, true,
+				tcm->tcm_dev->msg_data.command_polling_time);
+			for (d = 0; d < 16; d++) {
+				if (attn->irq_gpio < 0 ||
+				    gpio_get_value(attn->irq_gpio) != attn->irq_on_state)
+					break;
+				retval = syna_tcm_get_event_data(tcm->tcm_dev, &code, &tcm->event_data);
+				if (d < 5)
+					LOGI("KL4 drain[%d]: code=0x%02X ret=%d\n", d, code, retval);
+				if (retval < 0)
+					break;
+			}
+			kl4_zf_touch_logs = 0;
+			if (attn->irq_gpio >= 0) {
+				LOGI("KL4 post-drain gpio-%d=%d (on_state=%d)\n",
+					attn->irq_gpio, gpio_get_value(attn->irq_gpio), attn->irq_on_state);
+				schedule_delayed_work(&kl4_zf_poll_work, msecs_to_jiffies(20));
+			}
+		} else {
+			LOGE("KL4 ZeroFlash app/input setup failed: %d\n", retval);
+		}
+	} else {
+		LOGE("KL4 ZeroFlash done but dev_mode=0x%02X\n", tcm->tcm_dev->dev_mode);
+	}
+}
+
+static void kl4_zf_poll_fn(struct work_struct *work)
+{
+	struct syna_tcm *tcm = kl4_zf_tcm;
+	struct syna_hw_attn_data *attn;
+	unsigned char code = 0;
+	int retval;
+
+	if (!tcm || !tcm->tcm_dev || !tcm->is_connected || !tcm->input_dev)
+		return;
+	attn = &tcm->hw_if->bdata_attn;
+	if (attn->irq_gpio >= 0 && gpio_get_value(attn->irq_gpio) == attn->irq_on_state) {
+		retval = syna_tcm_get_event_data(tcm->tcm_dev, &code, &tcm->event_data);
+		if (kl4_zf_touch_logs < 5) {
+			LOGI("KL4 poll: code=0x%02X ret=%d\n", code, retval);
+			kl4_zf_touch_logs++;
+		}
+	}
+	schedule_delayed_work(&kl4_zf_poll_work, msecs_to_jiffies(8));
+}
+
 static int syna_dev_zeroflash_download(struct syna_tcm *tcm)
 {
 	int retval;
@@ -1816,12 +1933,17 @@ static int syna_dev_connect(struct syna_tcm *tcm)
 
 	if (tcm_dev->dev_mode == MODE_ROMBOOTLOADER || tcm_dev->dev_mode == MODE_BOOTLOADER) {
 		retval = syna_dev_zeroflash_download(tcm);
-		if (retval < 0) {
+		if (retval == -ENOENT) {
+			LOGI("ZeroFlash FW not available yet (-ENOENT), scheduling retry after rootfs mount\n");
+			kl4_zf_tcm = tcm;
+			kl4_zf_retries = 0;
+			schedule_delayed_work(&kl4_zf_work, msecs_to_jiffies(3000));
+		} else if (retval < 0) {
 			LOGE("ZeroFlash download failed: %d\n", retval);
 		}
 	}
 
-	if (tcm_dev->dev_mode == MODE_APPLICATION_FIRMWARE) {
+	if (IS_APP_FW_MODE(tcm_dev->dev_mode)) {
 		retval = syna_dev_set_up_app_fw(tcm);
 		if (retval < 0) {
 			LOGE("Fail to set up application firmware\n");

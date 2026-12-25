@@ -127,7 +127,7 @@
 #endif
 
 /* Use a custom touch report format defined in syna_tcm2.c */
-/* #define USE_CUSTOM_TOUCH_REPORT_CONFIG */
+#define USE_CUSTOM_TOUCH_REPORT_CONFIG
 
 /* Parse custom touch entity codes */
 /* #define ENABLE_CUSTOM_TOUCH_ENTITY */

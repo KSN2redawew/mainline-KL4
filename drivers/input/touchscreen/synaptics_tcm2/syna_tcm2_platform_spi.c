@@ -294,7 +294,7 @@ static int syna_spi_parse_dt(void)
 		if (!gpio_is_valid(attn->irq_gpio))
 			attn->irq_gpio = syna_get_named_gpio(np, "irq-gpios");
 
-		attn->irq_flags = (IRQF_ONESHOT | IRQF_TRIGGER_LOW);
+		attn->irq_flags = (IRQF_ONESHOT | IRQF_TRIGGER_FALLING);
 		if (syna_read_property_u32(np, "irq-flags", (u32 *)&temp_value[0]) == 0)
 			attn->irq_flags = temp_value[0];
 
@@ -974,8 +974,9 @@ static int syna_spi_alloc_mem(unsigned int count, unsigned int size)
 {
 	static unsigned int xfer_count;
 
-	if (count > xfer_count) {
-		syna_pal_mem_free((void *)xfer);
+	if (!xfer || count > xfer_count) {
+		if (xfer)
+			syna_pal_mem_free((void *)xfer);
 		xfer = syna_pal_mem_alloc(count, sizeof(*xfer));
 		if (!xfer) {
 			LOGE("Fail to allocate memory for xfer\n");
@@ -987,7 +988,7 @@ static int syna_spi_alloc_mem(unsigned int count, unsigned int size)
 		syna_pal_mem_set(xfer, 0, count * sizeof(*xfer));
 	}
 
-	if (size > buf_size) {
+	if (!rx_buf || !tx_buf || size > buf_size) {
 		if (rx_buf) {
 			syna_pal_mem_free((void *)rx_buf);
 			rx_buf = NULL;

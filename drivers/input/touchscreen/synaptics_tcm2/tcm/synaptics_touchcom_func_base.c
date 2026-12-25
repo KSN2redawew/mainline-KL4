@@ -460,6 +460,7 @@ int syna_tcm_detect_device(struct tcm_dev *tcm_dev, unsigned int mode, bool rese
 	/* check the running mode */
 	switch (tcm_dev->dev_mode) {
 	case MODE_APPLICATION_FIRMWARE:
+	case MODE_HOSTDOWNLOAD_FIRMWARE:
 		LOGI("Device in Application FW, build id: %d, %s\n",
 			tcm_dev->packrat_number,
 			tcm_dev->id_info.part_number);

@@ -1,0 +1,573 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Device tree for TECNO Spark Go 1 (KL4) — Unisoc UMS9230 (T615)
+ * Ported from Xiaomi Redmi A5 (serenity) mainline 7.1-rc1 base + KL4 stock DT.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/usb/pd.h>
+#include "ums9230.dtsi"
+#include "sc2730.dtsi"
+
+#define FB_BASE   0x9e000000
+#define FB_WIDTH  720
+#define FB_HEIGHT 1600
+#define FB_SIZE   0x9e4000
+
+/ {
+	model = "TECNO Spark Go 1 (KL4)";
+	compatible = "tecno,kl4", "sprd,ums9230";
+	sprd,sc-id = "ums9230 1000 1000";
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart1;
+		mmc0 = &sdio3;
+		mmc1 = &sdio0;
+		i2c2 = &i2c2;
+		i2c6 = &i2c6;
+		spi3 = &spi3;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		stdout-path = "serial1:115200n8";
+
+		framebuffer@0 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 FB_BASE 0x0 (FB_WIDTH * FB_HEIGHT * 4)>;
+			width = <FB_WIDTH>;
+			height = <FB_HEIGHT>;
+			stride = <(FB_WIDTH * 4)>;
+			format = "a8r8g8b8";
+			status = "disabled"; /* sprd-drm + TD4160 native panel enabled */
+		};
+	};
+
+	reserved-memory {
+		/*
+		 * Base ums9230.dtsi already reserves:
+		 *   0x65014c04 (nvmem cache efuse)
+		 *   0x80000000 + 0x2000 (ddrbist + sysdumpinfo)
+		 *   0x87000000..0x8747ffff (btwf + sipc_wcn_btwf)
+		 *   0x87500000..0x877fffff (wifi-dma + gnss + sync)
+		 *   0x88000000..0x882fffff (sipc_pmsys + pmsys)
+		 *   0x89000000..0x895fffff (audiodsp)
+		 *   0x89600000..0x8defffff (modem)
+		 *   0x8e000000..0x8e8fffff (sipc_modem)
+		 *   0x94100000..0x942fffff (audio_dma)
+		 *   0x94380000..0x943fffff (audio_fixed)
+		 *   0xb0000000..0xb60fffff (sml + tos + sh on KL4)
+		 * Only reserve non-overlapping KL4-specific gaps below.
+		 */
+		pdbg@80002000 {
+			reg = <0x0 0x80002000 0x0 0x1000>;
+			no-map;
+		};
+
+		/* Close the 512 KiB hole inside the 8 MiB WCN window */
+		wcn-gap@87480000 {
+			reg = <0x0 0x87480000 0x0 0x80000>;
+			no-map;
+		};
+
+		/* KL4 stock audiodsp-mem starts at 0x88f00000 (7 MiB total) */
+		audiodsp-gap@88f00000 {
+			reg = <0x0 0x88f00000 0x0 0x100000>;
+			no-map;
+		};
+
+		uboot-log@9de80000 {
+			reg = <0x0 0x9de80000 0x0 0x80000>;
+			no-map;
+		};
+
+		framebuffer_region: framebuffer-region@9e000000 {
+			compatible = "framebuffer";
+			reg = <0x0 FB_BASE 0x0 FB_SIZE>;
+			iommu-addresses = <&dpu FB_BASE (FB_WIDTH * FB_HEIGHT * 4)>;
+			no-map;
+		};
+
+		rebootescrow@fff70000 {
+			reg = <0x0 0xfff70000 0x0 0x10000>;
+			no-map;
+		};
+
+		ramoops@fff80000 {
+			compatible = "ramoops";
+			reg = <0x0 0xfff80000 0x0 0x40000>;
+			record-size = <0x8000>;
+			console-size = <0x8000>;
+			pmsg-size = <0x8000>;
+		};
+
+		linux,cma {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			size = <0x0 0x4000000>;
+			linux,cma-default;
+		};
+	};
+
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 2 40000>;
+		brightness-levels = <
+			0 3 4 5 6 7 8 9 10 11 12 13 14 16 17 18
+			19 20 21 22 23 24 25 26 27 28 29 31 33 35 37 39
+			41 43 45 47 48 50 52 54 56 58 60 62 64 67 69 72
+			74 76 78 80 82 84 86 88 90 92 94 96 98 100 102 104
+			107 109 112 114 116 118 120 122 124 126 128 130 132 134 136 138
+			140 142 144 147 149 151 154 156 158 160 162 164 166 168 170 172
+			175 178 181 184 187 190 193 196 199 203 205 208 211 214 217 220
+			223 226 229 234 237 240 243 247 250 253 256 259 263 266 269 270
+			274 277 280 283 287 290 294 297 301 305 308 312 316 320 324 328
+			333 338 343 348 353 358 363 368 373 378 383 388 393 398 403 408
+			413 418 423 428 433 438 443 448 453 458 463 468 473 478 483 488
+			493 498 503 508 513 518 523 528 533 538 543 548 553 558 563 568
+			573 578 583 588 593 598 603 608 613 618 623 628 633 638 643 648
+			653 658 663 668 673 678 683 688 693 698 703 708 713 718 723 728
+			733 738 743 748 753 758 763 768 773 778 783 788 793 798 803 808
+			813 818 823 828 833 838 843 848 853 858 863 868 873 880 886 894
+			902 910 918 924
+		>;
+		default-brightness-level = <160>;
+		status = "disabled"; /* TD4160 uses MIPI DCS 0x51 backlight */
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key-power {
+			label = "Power Key";
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&pmic_eic 1 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_POWER>;
+		};
+
+		key-volumeup {
+			label = "Volume Up Key";
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&pmic_eic 4 GPIO_ACTIVE_HIGH>;
+			linux,code = <KEY_VOLUMEUP>;
+		};
+
+		key-volumedown {
+			label = "Volume Down Key";
+			wakeup-source;
+			debounce-interval = <2>;
+			gpios = <&ap_gpio 124 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+		};
+	};
+
+	/*
+	 * Starting battery profile for 5000 mAh Li-Po cell on SC2730 FGU.
+	 * Same SC2730 OCV/temp curve format as Redmi A5 (serenity).
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <5000000>;
+		charge-full-microamp-hours = <5000000>;
+		precharge-current-microamp = <240000>;
+		charge-term-current-microamp = <240000>;
+		constant-charge-voltage-max-microvolt = <4450000>;
+		factory-internal-resistance-micro-ohms = <120000>;
+		voltage-min-design-microvolt = <3450000>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 =
+			<4386000 100>, <4308000 95>, <4246000 90>, <4191000 85>,
+			<4137000 80>,  <4085000 75>, <4035000 70>, <3988000 65>,
+			<3947000 60>,  <3903000 55>, <3852000 50>, <3825000 45>,
+			<3806000 40>,  <3791000 35>, <3782000 30>, <3772000 25>,
+			<3755000 20>,  <3733000 15>, <3697000 10>, <3638000 5>,
+			<3400000 0>;
+	};
+
+	gpu_opp_table: gpu-opp-table {
+		compatible = "operating-points-v2";
+
+		opp-384000000 {
+			opp-hz = /bits/ 64 <384000000>;
+			opp-microvolt = <850000>;
+		};
+		opp-512000000 {
+			opp-hz = /bits/ 64 <512000000>;
+			opp-microvolt = <850000>;
+		};
+		opp-614400000 {
+			opp-hz = /bits/ 64 <614400000>;
+			opp-microvolt = <850000>;
+		};
+		opp-768000000 {
+			opp-hz = /bits/ 64 <768000000>;
+			opp-microvolt = <850000>;
+		};
+		opp-850000000 {
+			opp-hz = /bits/ 64 <850000000>;
+			opp-microvolt = <850000>;
+		};
+	};
+};
+
+/* Fix base ums9230.dtsi cpu-map numbering (cluster1 must start at core0) */
+&{/cpus/cpu-map/cluster1} {
+	core0 {
+		cpu = <&cpu6>;
+	};
+	core1 {
+		cpu = <&cpu7>;
+	};
+};
+
+&cpu0 { capacity-dmips-mhz = <484>; };
+&cpu1 { capacity-dmips-mhz = <484>; };
+&cpu2 { capacity-dmips-mhz = <484>; };
+&cpu3 { capacity-dmips-mhz = <484>; };
+&cpu4 { capacity-dmips-mhz = <484>; };
+&cpu5 { capacity-dmips-mhz = <484>; };
+&cpu6 { capacity-dmips-mhz = <1024>; };
+&cpu7 { capacity-dmips-mhz = <1024>; };
+
+/* cpufreq: big cluster uses PMIC regulator 0 (same as stock KL4 pmic-type-v2=0) */
+&cpufreq {
+	status = "okay";
+
+	cluster@1 {
+		sprd,pmic-type = <0>;
+	};
+};
+
+/* Fixed Wi-Fi MAC derivation cells in eFuse mirror (same UMS9230 layout) */
+&{/reserved-memory/nvmem@65014c00/nvmem-layout} {
+	uid_start: uid-start@58 {
+		reg = <0x58 0x4>;
+	};
+	uid_end: uid-end@54 {
+		reg = <0x54 0x4>;
+	};
+};
+
+&uart0 { status = "okay"; };
+&uart1 { status = "okay"; };
+
+/* eMMC: conservative Highspeed mode (reliable across cold & warm boots) */
+&sdio3 {
+	bus-width = <8>;
+	non-removable;
+	no-sdio;
+	no-sd;
+	no-1-8-v;
+	cap-mmc-highspeed;
+	cap-mmc-hw-reset;
+	sprd,phy-delay-mmc-highspeed = <0x60 0x2e 0x2c 0x2c>;
+	status = "okay";
+};
+
+/* microSD card reader (3.0 V fixed, KL4 stock phy delays) */
+&sdio0 {
+	vmmc-supply = <&vddsdcore>;
+	vqmmc-supply = <&vddsdio>;
+	cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>;
+	bus-width = <4>;
+	no-sdio;
+	no-mmc;
+	sprd,phy-delay-legacy = <0x7f 0x1a 0x9a 0x9a>;
+	sprd,phy-delay-sd-highspeed = <0x7f 0x1a 0x9a 0x9a>;
+	status = "okay";
+};
+
+/* GPU (Mali-G57 via Panfrost + devfreq OPP + thermal cooling) */
+&gpu {
+	operating-points-v2 = <&gpu_opp_table>;
+	mali-supply = <&vddgpu>;
+	#cooling-cells = <2>;
+	status = "okay";
+};
+
+&{/thermal-zones/gpu-thermal} {
+	trips {
+		gpu_passive: gpu-passive {
+			temperature = <70000>;
+			hysteresis = <1000>;
+			type = "passive";
+		};
+
+		gpu_critical: gpu-critical {
+			temperature = <110000>;
+			hysteresis = <2000>;
+			type = "critical";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&gpu_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+
+		map1 {
+			trip = <&gpu_passive>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+/* USB gadget + OTG data-role switch (no vbus-supply: KL4 uses sc76930 charger) */
+&hsphy {
+	status = "okay";
+};
+
+&usb {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&pmic_typec_pd {
+	status = "disabled";
+};
+
+/* Fuel Gauge */
+&sc2730_fgu {
+	monitored-battery = <&battery>;
+	sprd,calib-resistance-micro-ohms = <0x12f2>;
+	sprd,voltage-temp-table =
+		<0x10e55d 0x320>, <0x0f3999 0x352>, <0x0d93d4 0x384>,
+		<0x0bfeb0 0x3b6>, <0x0a81e2 0x3e8>, <0x092450 0x41a>,
+		<0x07e8fb 0x44c>, <0x06d0fd 0x47e>, <0x05da8e 0x4b0>,
+		<0x0504f3 0x4e2>, <0x044ca5 0x514>, <0x03ae94 0x546>,
+		<0x0327c3 0x578>, <0x02b4e6 0x5aa>, <0x02534b 0x5dc>,
+		<0x020079 0x60e>, <0x01ba11 0x640>, <0x017e40 0x672>;
+	status = "okay";
+};
+
+/* Audio: SC2730 internal codec + DSP playback/capture + headphone jack detect */
+&sc2730_codec {
+	status = "okay";
+};
+
+&agcp_dma {
+	interrupts = <GIC_SPI 181 IRQ_TYPE_LEVEL_HIGH>;
+};
+
+&sound {
+	model = "tecno-kl4";
+	widgets =
+		"Headphone", "Headphones",
+		"Speaker", "Speaker";
+	pin-switches = "Speaker";
+	audio-routing =
+		"Headphones", "HPL_OUT",
+		"Headphones", "HPR_OUT",
+		"Speaker", "SPK_OUT";
+	status = "okay";
+
+	iis0-dai-link {
+		link-name = "IIS0";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 0>, <&sc2730_codec 0>;
+		};
+	};
+
+	iis1-dai-link {
+		link-name = "IIS1";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 1>, <&sc2730_codec 1>;
+		};
+	};
+};
+
+/* WCN (Marlin3 / SC2355 Wi-Fi + Bluetooth) */
+&wcn {
+	enable-gpios = <&ap_gpio 118 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&ap_gpio 117 GPIO_ACTIVE_LOW>;
+	vdd-supply = <&vddwcn>;
+	vddwifipa-supply = <&vddwifipa>;
+	dcxo1v8-supply = <&vddsim2>;
+	status = "okay";
+};
+
+&{/wcn/btwf/sipc/channel@7} {
+	nvmem-cells = <&uid_start &uid_end>;
+	nvmem-cell-names = "uid-start", "uid-end";
+};
+
+/* Keep I2C2 and I2C6 (SC76930 charger bus @ 0x6a) accessible */
+&i2c2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+};
+
+&i2c6 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+};
+
+/* SPI3 Touchscreen (KL4 multi-vendor TD4160 / Chipone / Novatek / FocalTech) */
+&spi3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "omnivision,tcm-spi", "omnivision_tcm-modules",
+			     "chipone-tddi", "chipone-tddi-modules",
+			     "novatek,NVT-ts-spi", "novatek,NVT-ts-spi-modules",
+			     "focaltech,fts", "focaltech,fts-modules";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+		interrupt-parent = <&ap_gpio>;
+		interrupts = <144 IRQ_TYPE_LEVEL_LOW>;
+
+		reset-gpios = <&ap_gpio 146 GPIO_ACTIVE_LOW>;
+		irq-gpios = <&ap_gpio 144 IRQ_TYPE_LEVEL_LOW>;
+
+		omnivision,reset-gpio = <&ap_gpio 146 GPIO_ACTIVE_HIGH>;
+		omnivision,irq-gpio = <&ap_gpio 144 0x2008>;
+		omnivision,reset-on-state = <0>;
+		omnivision,irq-on-state = <0>;
+		omnivision,reset-active-ms = <20>;
+		omnivision,reset-delay-ms = <200>;
+		omnivision,power-delay-ms = <200>;
+		omnivision,spi-mode = <3>;
+		omnivision,byte-delay-us = <0>;
+		omnivision,block-delay-us = <0>;
+		omnivision,ubl-max-freq = <3000000>;
+		omnivision,ubl-byte-delay-us = <20>;
+
+		synaptics,reset-gpio = <&ap_gpio 146 GPIO_ACTIVE_HIGH>;
+		synaptics,irq-gpio = <&ap_gpio 144 0x2008>;
+		synaptics,reset-on-state = <0>;
+		synaptics,irq-on-state = <0>;
+		synaptics,reset-active-ms = <20>;
+		synaptics,reset-delay-ms = <200>;
+		synaptics,power-delay-ms = <200>;
+		synaptics,spi-mode = <3>;
+
+		chipone,rst-gpio = <&ap_gpio 146 0>;
+		chipone,irq-gpio = <&ap_gpio 144 0x2008>;
+		chipone,x-res = <720>;
+		chipone,y-res = <1600>;
+
+		novatek,reset-gpio = <&ap_gpio 146 0>;
+		novatek,irq-gpio = <&ap_gpio 144 0>;
+		novatek,swrst-n8;
+
+		focaltech,reset-gpio = <&ap_gpio 146 0>;
+		focaltech,irq-gpio = <&ap_gpio 144 0x2008>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 720 1600>;
+
+		touchscreen-size-x = <720>;
+		touchscreen-size-y = <1600>;
+	};
+};
+
+/*
+ * SC2730 regulators: keep only explicitly configured consumers enabled so the
+ * kernel never turns off unmodeled rails (eMMC/USB/display) after 30s.
+ * WCN and microSD voltages are pinned explicitly (sc27xx/sprd_wcn don't set them).
+ */
+&vddsdcore {
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+};
+&vddsdio {
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+};
+&vddwcn {
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
+&vddwifipa {
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+};
+&vddsim2 {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
+&vddcore     { status = "disabled"; };
+&vddcpu      { status = "disabled"; };
+&vddgen0     { status = "disabled"; };
+&vddgen1     { status = "disabled"; };
+&vddmem      { status = "disabled"; };
+&vddmemq     { status = "disabled"; };
+&vddmodem    { status = "disabled"; };
+&vddsram     { status = "disabled"; };
+&avdd12      { status = "disabled"; };
+&avdd18      { status = "disabled"; };
+&vdd18_dcxo  { status = "disabled"; };
+&vdd28       { status = "disabled"; };
+&vddcama0    { status = "disabled"; };
+&vddcama1    { status = "disabled"; };
+&vddcamd0    { status = "disabled"; };
+&vddcamd1    { status = "disabled"; };
+&vddcamio    { status = "disabled"; };
+&vddcammot   { status = "disabled"; };
+&vddemmccore { status = "disabled"; };
+&vddkpled    { status = "disabled"; };
+&vddldo0     { status = "disabled"; };
+&vddldo1     { status = "disabled"; };
+&vddldo2     { status = "disabled"; };
+&vddrf18     { status = "disabled"; };
+&vddrf1v25   { status = "disabled"; };
+&vddusb33    { status = "disabled"; };
+
+&pwm {
+	status = "okay";
+};
+
+&disp {
+	status = "okay";
+};
+
+&dpu {
+	memory-region = <&framebuffer_region>;
+	status = "okay";
+};
+
+&dsi {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	panel@0 {
+		compatible = "synaptics,td4160-kl4-txd";
+		reg = <0>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	remote-endpoint = <&panel_in>;
+};

@@ -111,7 +111,8 @@ extern "C" {
 
 /* Mode checking macros */
 #define IS_APP_FW_MODE(mode) \
-	(mode == MODE_APPLICATION_FIRMWARE)
+	((mode == MODE_APPLICATION_FIRMWARE) || \
+	(mode == MODE_HOSTDOWNLOAD_FIRMWARE))
 
 #define IS_NOT_APP_FW_MODE(mode) \
 	(!IS_APP_FW_MODE(mode))
