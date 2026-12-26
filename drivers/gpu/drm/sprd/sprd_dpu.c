@@ -310,22 +310,6 @@ static u32 drm_blend_to_dpu(struct drm_plane_state *state)
 }
 
 
-static void kl4_dump_dpu(struct device *dev, const char *tag, void __iomem *base)
-{
-	dev_info(dev, "KL4-DPU-%s: VER=0x%08x CTRL=0x%08x CFG0=0x%08x PANEL=0x%08x BLEND=0x%08x\n",
-		 tag, readl(base + 0x00), readl(base + 0x04), readl(base + 0x08),
-		 readl(base + 0x20), readl(base + 0x24));
-	dev_info(dev, "KL4-DPU-%s: L0_ADDR=0x%08x L0_CTRL=0x%08x L0_SIZE=0x%08x L0_PITCH=0x%08x L0_POS=0x%08x\n",
-		 tag, readl(base + 0x30), readl(base + 0x40), readl(base + 0x44),
-		 readl(base + 0x48), readl(base + 0x4c));
-	dev_info(dev, "KL4-DPU-%s: DPI_CTRL=0x%08x DPI_H=0x%08x DPI_V=0x%08x INT_EN=0x%08x\n",
-		 tag, readl(base + 0x1f0), readl(base + 0x1f4), readl(base + 0x1f8),
-		 readl(base + 0x1e0));
-	dev_info(dev, "KL4-DPU-%s: CFG1=0x%08x CFG2=0x%08x ENH=0x%08x CORNER=0x%08x\n",
-		 tag, readl(base + 0x0c), readl(base + 0x10), readl(base + 0x104),
-		 readl(base + 0x14));
-}
-
 static void sprd_dpu_layer(struct sprd_dpu *dpu, struct drm_plane_state *state)
 {
 	struct dpu_context *ctx = &dpu->ctx;
@@ -470,11 +454,6 @@ static void sprd_dpu_init(struct sprd_dpu *dpu)
 
 	/* Re-program DPI timings after DPU is stopped (dpu_r5p0 ignores/shadows writes while active). */
 	sprd_dpi_init(dpu);
-	dev_info(dpu->drm->dev, "KL4-DPU-DPI: wrote H=0x%08x V=0x%08x (readback H=0x%08x V=0x%08x)\n",
-		 ctx->vm.hsync_len | (ctx->vm.hback_porch << 8) | (ctx->vm.hfront_porch << 20),
-		 ctx->vm.vsync_len | (ctx->vm.vback_porch << 8) | (ctx->vm.vfront_porch << 20),
-		 readl(ctx->base + REG_DPI_H_TIMING),
-		 readl(ctx->base + REG_DPI_V_TIMING));
 }
 
 static void sprd_dpu_fini(struct sprd_dpu *dpu)
@@ -512,12 +491,6 @@ static void sprd_dpi_init(struct sprd_dpu *dpu)
 void sprd_dpu_run(struct sprd_dpu *dpu)
 {
 	struct dpu_context *ctx = &dpu->ctx;
-	static bool dumped;
-
-	if (!dumped) {
-		dumped = true;
-		kl4_dump_dpu(dpu->drm->dev, "LINUX", ctx->base);
-	}
 
 	dpu_reg_set(ctx, REG_DPU_CTRL, BIT_DPU_RUN);
 
@@ -833,8 +806,6 @@ static int sprd_dpu_context_init(struct sprd_dpu *dpu,
 		dev_err(dev, "failed to get DPU core clock\n");
 		return PTR_ERR(ctx->clk);
 	}
-
-	kl4_dump_dpu(dev, "BOOT", ctx->base);
 
 	/* disable and clear interrupts before register dpu IRQ. */
 	writel(0x00, ctx->base + REG_DPU_INT_EN);

@@ -836,57 +836,12 @@ static void sprd_dsi_bridge_mode_set(struct drm_bridge *bridge,
 }
 
 
-static void kl4_dump_dsi(struct sprd_dsi *dsi, const char *tag)
-{
-	struct dsi_context *ctx = &dsi->ctx;
-	struct device *dev = dsi->drm ? dsi->drm->dev : dsi->host.dev;
-	static const u8 phy_regs[] = {
-		0x03, 0x04, 0x06, 0x08, 0x09, 0x0a, 0x0b, 0x0e, 0x0f,
-		0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
-		0x41, 0x42, 0x43, 0x44, 0x46,
-		0x90, 0x91, 0x92, 0x93, 0x94, 0x95,
-		0xa0, 0xa1, 0xa2, 0xa3, 0xa5,
-	};
-	unsigned int val;
-	char buf[256];
-	int i, pos = 0;
-
-	dev_info(dev, "KL4-DSI-%s: VER=0x%08x RST=0x%08x MODE=0x%08x VCID=0x%08x DPI_FMT=0x%08x\n",
-		 tag, readl(ctx->base + 0x00), readl(ctx->base + 0x04),
-		 readl(ctx->base + 0x18), readl(ctx->base + 0x1c), readl(ctx->base + 0x20));
-	dev_info(dev, "KL4-DSI-%s: PKT_CFG=0x%08x HBLK=0x%08x LINE_T=0x%08x VBLK=0x%08x VACT=0x%08x\n",
-		 tag, readl(ctx->base + 0x24), readl(ctx->base + 0x28),
-		 readl(ctx->base + 0x2c), readl(ctx->base + 0x30), readl(ctx->base + 0x34));
-	dev_info(dev, "KL4-DSI-%s: VID_CFG=0x%08x TO_CLK=0x%08x HTX_TO=0x%08x LRX_TO=0x%08x TX_ESC=0x%08x\n",
-		 tag, readl(ctx->base + 0x38), readl(ctx->base + 0x40),
-		 readl(ctx->base + 0x44), readl(ctx->base + 0x48), readl(ctx->base + 0x5c));
-	dev_info(dev, "KL4-DSI-%s: CLK_LP=0x%08x PHY_IF=0x%08x LANES=0x%08x CLK_T=0x%08x DATA_T=0x%08x\n",
-		 tag, readl(ctx->base + 0x74), readl(ctx->base + 0x78),
-		 readl(ctx->base + 0x88), readl(ctx->base + 0xa8), readl(ctx->base + 0xac));
-	dev_info(dev, "KL4-DSI-%s: EOTP=0x%08x NULLPKT=0x%08x SIG_DLY=0x%08x PHY_STS=0x%08x CMD_CFG=0x%08x\n",
-		 tag, readl(ctx->base + 0xbc), readl(ctx->base + 0xc0),
-		 readl(ctx->base + 0xd0), readl(ctx->base + 0x9c), readl(ctx->base + 0x68));
-	for (i = 0; i < ARRAY_SIZE(phy_regs) && pos < sizeof(buf) - 10; i++) {
-		val = 0;
-		regmap_read(ctx->regmap, phy_regs[i], &val);
-		pos += scnprintf(buf + pos, sizeof(buf) - pos, "%02x=%02x ", phy_regs[i], val & 0xff);
-	}
-	dev_info(dev, "KL4-DPHY-%s: %s\n", tag, buf);
-}
-
 static void sprd_dsi_bridge_pre_enable(struct drm_bridge *bridge)
 {
 	struct sprd_dsi *dsi = bridge_to_dsi(bridge);
 	struct dsi_context *ctx = &dsi->ctx;
 
 	clk_prepare_enable(ctx->clk);
-	{
-		static bool boot_dumped;
-		if (!boot_dumped) {
-			boot_dumped = true;
-			kl4_dump_dsi(dsi, "BOOT");
-		}
-	}
 
 	sprd_dsi_init(ctx);
 	if (ctx->work_mode == DSI_MODE_VIDEO)
@@ -921,7 +876,6 @@ static void sprd_dsi_bridge_enable(struct drm_bridge *bridge)
 		dphy_wait_pll_locked(ctx);
 	}
 
-	kl4_dump_dsi(dsi, "LINUX");
 	sprd_dpu_run(to_sprd_crtc(dsi->encoder.crtc));
 }
 

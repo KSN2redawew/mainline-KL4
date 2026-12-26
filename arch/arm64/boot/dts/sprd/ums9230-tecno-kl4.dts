@@ -9,6 +9,7 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/usb/pd.h>
+#include <dt-bindings/media/sprd-camsys.h>
 #include "ums9230.dtsi"
 #include "sc2730.dtsi"
 
@@ -27,7 +28,10 @@
 		serial1 = &uart1;
 		mmc0 = &sdio3;
 		mmc1 = &sdio0;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
 		i2c2 = &i2c2;
+		i2c5 = &i2c5;
 		i2c6 = &i2c6;
 		spi3 = &spi3;
 	};
@@ -114,6 +118,29 @@
 			reusable;
 			size = <0x0 0x4000000>;
 			linux,cma-default;
+		};
+	};
+
+
+	trusty {
+		compatible = "sprd,trusty-smc-v1";
+
+		irq {
+			compatible = "sprd,trusty-irq-v1";
+			interrupt-templates = <&gic 0 0 0>,
+					      <&gic 1 1 8>,
+					      <&gic 1 0 4>;
+			interrupt-ranges = <0 15 0>,
+					   <16 31 1>,
+					   <32 223 2>;
+		};
+
+		log {
+			compatible = "sprd,trusty-log-v1";
+		};
+
+		virtio {
+			compatible = "sprd,trusty-virtio-v1";
 		};
 	};
 
@@ -371,7 +398,11 @@
 	audio-routing =
 		"Headphones", "HPL_OUT",
 		"Headphones", "HPR_OUT",
-		"Speaker", "SPK_OUT";
+		"Speaker Bot IN", "HPR_OUT",
+		"Speaker Top IN", "HPL_OUT",
+		"Speaker", "Speaker Bot OUT",
+		"Speaker", "Speaker Top OUT";
+	aux-devs = <&fs1599_0>, <&fs1599_1>;
 	status = "okay";
 
 	iis0-dai-link {
@@ -412,17 +443,145 @@
 	nvmem-cell-names = "uid-start", "uid-end";
 };
 
-/* Keep I2C2 and I2C6 (SC76930 charger bus @ 0x6a) accessible */
+/* Camera I2C buses (sensor-main on i2c0, sensor-sub on i2c1) */
+&i2c0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* Rear camera: Samsung S5K3L6 13MP (chip ID 0x30c6 confirmed live at 0x10) */
+	camera@10 {
+		compatible = "samsung,s5k3l6";
+		reg = <0x10>;
+
+		reset-gpios = <&ap_gpio 44 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&ap_gpio 47 GPIO_ACTIVE_LOW>;
+
+		clocks = <&mm_gate CLK_MM_SENSOR0_EB>;
+		assigned-clocks = <&mm_clk CLK_SENSOR0>;
+		assigned-clock-parents = <&pll1 CLK_TWPLL_48M>;
+		assigned-clock-rates = <24000000>;
+
+		vddio-supply = <&vddcamio>;
+		vdda-supply = <&vddcama0>;
+		vddd-supply = <&vddcamd0>;
+
+		rotation = <90>;
+		orientation = <1>;
+
+		port {
+			s5k3l6_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <600000000 284000000 153000000>;
+				remote-endpoint = <&csi_ro_ms_ep>;
+			};
+		};
+	};
+};
+
+&i2c1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* Front camera: SK Hynix Hi-846 (chip ID 0x4608 confirmed live at 0x23) */
+	camera@23 {
+		compatible = "hynix,hi846";
+		reg = <0x23>;
+
+		reset-gpios = <&ap_gpio 41 GPIO_ACTIVE_LOW>;
+		shutdown-gpios = <&ap_gpio 40 GPIO_ACTIVE_LOW>;
+
+		clocks = <&mm_gate CLK_MM_SENSOR1_EB>;
+		assigned-clocks = <&mm_clk CLK_SENSOR1>;
+		assigned-clock-parents = <&pll1 CLK_TWPLL_48M>;
+		assigned-clock-rates = <24000000>;
+
+		vddio-supply = <&vddcamio>;
+		vdda-supply = <&vddcama1>;
+		vddd-supply = <&vddcamd1>;
+
+		rotation = <270>;
+		orientation = <0>;
+
+		port {
+			hi846_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <80000000 200000000>;
+				remote-endpoint = <&csi_4lane_ep>;
+			};
+		};
+	};
+};
+
+&camsys {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@CAMSYS_CSI_4LANE {
+			reg = <CAMSYS_CSI_4LANE>;
+
+			csi_4lane_ep: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&hi846_ep>;
+			};
+		};
+
+		port@CAMSYS_CSI_RO_M_S {
+			reg = <CAMSYS_CSI_RO_M_S>;
+
+			csi_ro_ms_ep: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&s5k3l6_ep>;
+			};
+		};
+	};
+};
+
+&modem {
+	status = "okay";
+};
+
+/* Dual Foursemi FS1599 speaker PAs on I2C2 (confirmed live: DEVID=0x0003 at 0x34 & 0x35) */
 &i2c2 {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	status = "okay";
+
+	fs1599_0: speaker-amp@34 {
+		compatible = "foursemi,fs1599";
+		reg = <0x34>;
+		sound-name-prefix = "Speaker Bot";
+	};
+
+	fs1599_1: speaker-amp@35 {
+		compatible = "foursemi,fs1599";
+		reg = <0x35>;
+		sound-name-prefix = "Speaker Top";
+	};
 };
 
+/* SC76930 switching charger on I2C6 @ 0x6a */
 &i2c6 {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	status = "okay";
+
+	charger@6a {
+		compatible = "southchip,sc76930-charger", "sc76930_chg";
+		reg = <0x6a>;
+		monitored-battery = <&battery>;
+		chg-enable-gpios = <&ap_gpio 62 GPIO_ACTIVE_LOW>;
+
+		otg_vbus: usb-otg-vbus {
+			regulator-name = "otg-vbus";
+		};
+	};
 };
 
 /* SPI3 Touchscreen (KL4 multi-vendor TD4160 / Chipone / Novatek / FocalTech) */
@@ -490,6 +649,32 @@
  * kernel never turns off unmodeled rails (eMMC/USB/display) after 30s.
  * WCN and microSD voltages are pinned explicitly (sc27xx/sprd_wcn don't set them).
  */
+/* Camera LDO voltages (not always-on; enabled by camera sensor drivers) */
+&vddcamio {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+&vddcama0 {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+};
+&vddcamd0 {
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
+&vddcama1 {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+};
+&vddcamd1 {
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
+&vddcammot {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
+};
+
 &vddsdcore {
 	regulator-min-microvolt = <3000000>;
 	regulator-max-microvolt = <3000000>;
@@ -523,12 +708,12 @@
 &avdd18      { status = "disabled"; };
 &vdd18_dcxo  { status = "disabled"; };
 &vdd28       { status = "disabled"; };
-&vddcama0    { status = "disabled"; };
-&vddcama1    { status = "disabled"; };
-&vddcamd0    { status = "disabled"; };
-&vddcamd1    { status = "disabled"; };
-&vddcamio    { status = "disabled"; };
-&vddcammot   { status = "disabled"; };
+/* &vddcama0 enabled for camera */
+/* &vddcama1 enabled for camera */
+/* &vddcamd0 enabled for camera */
+/* &vddcamd1 enabled for camera */
+/* &vddcamio enabled for camera */
+/* &vddcammot enabled for camera */
 &vddemmccore { status = "disabled"; };
 &vddkpled    { status = "disabled"; };
 &vddldo0     { status = "disabled"; };
@@ -570,4 +755,12 @@
 
 &dsi_out {
 	remote-endpoint = <&panel_in>;
+};
+
+/* I2C5: Camera flash IC (AW36515@0x64 or OCP81375@0x65) + display bias@0x3e */
+&i2c5 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	status = "okay";
 };
